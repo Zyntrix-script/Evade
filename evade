@@ -1,0 +1,1208 @@
+--=============================================================
+-- ZYNTRIX PRIME V17 • NEON GLASS UI
+-- Owner: anhduongnie
+-- 13 chức năng • Mobile + PC
+--=============================================================
+
+--========== SINGLETON GUARD ==========
+if game:GetService("CoreGui"):FindFirstChild("NeonGlassGui") then
+    game:GetService("CoreGui").NeonGlassGui:Destroy()
+end
+
+local Players          = game:GetService("Players")
+local Workspace        = game:GetService("Workspace")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService     = game:GetService("TweenService")
+local CoreGui          = game:GetService("CoreGui")
+local SoundService     = game:GetService("SoundService")
+local StarterGui       = game:GetService("StarterGui")
+local ReplicatedStorage= game:GetService("ReplicatedStorage")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui   = LocalPlayer:WaitForChild("PlayerGui")
+
+--========== CONFIG ==========
+local IMAGE_URL        = "https://cdn.phototourl.com/anon/2026-12-18-09e852db-de3b-4fa7-a254-bda4e4ca57ad.jpg"
+local REOPEN_IMAGE_URL = "https://cdn.phototourl.com/anon/2026-12-18-af077556-23a3-41d4-8631-0ae64751635e.jpg"
+local CLICK_SOUND_ID   = "rbxassetid://535716488"
+
+local V_DARK  = Color3.fromRGB(2, 5, 12)
+local V_GLASS = Color3.fromRGB(6, 16, 32)
+local V_CYAN  = Color3.fromRGB(0, 240, 255)
+local V_ICE   = Color3.fromRGB(225, 245, 255)
+local V_BLUE  = Color3.fromRGB(15, 80, 220)
+local V_GREEN = Color3.fromRGB(0, 255, 100)
+local V_DIM   = Color3.fromRGB(0, 140, 60)
+local V_RED   = Color3.fromRGB(255, 40, 90)
+local V_ACCEL = Color3.fromRGB(120, 0, 255)
+
+local FX = 2.0
+local IS_MOBILE = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+local function getAsset(url, filename)
+    if getcustomasset and writefile and isfile then
+        local ok, res = pcall(function()
+            if not isfile(filename) then writefile(filename, game:HttpGet(url)) end
+            return getcustomasset(filename)
+        end)
+        if ok and res then return res end
+    end
+    return url
+end
+
+local IMAGE_ID        = getAsset(IMAGE_URL,        "neon_glass_main_v17.png")
+local REOPEN_IMAGE_ID = getAsset(REOPEN_IMAGE_URL, "neon_glass_reopen_v17.png")
+
+local conns, tweens, closed = {}, {}, false
+
+local function C(sig, fn)
+    local c = sig:Connect(fn)
+    table.insert(conns, c)
+    return c
+end
+
+local function T(obj, props, rep, rev, dur)
+    local tw = TweenService:Create(obj,
+        TweenInfo.new(dur or FX, Enum.EasingStyle.Quart, Enum.EasingDirection.Out, rep or 0, rev or false),
+        props)
+    table.insert(tweens, tw)
+    tw:Play()
+    return tw
+end
+
+local function S(obj, col, th, tr)
+    local s = Instance.new("UIStroke")
+    s.Color = col; s.Thickness = th; s.Transparency = tr or 0
+    s.Parent = obj
+    return s
+end
+
+--========== CLICK SOUND ==========
+local ClickSound = Instance.new("Sound")
+ClickSound.Name = "ClickSound"
+ClickSound.SoundId = CLICK_SOUND_ID
+ClickSound.Volume = 0.6
+ClickSound.PlayOnRemove = false
+ClickSound.Parent = SoundService
+
+local function playClick()
+    if closed then return end
+    pcall(function()
+        ClickSound:Stop()
+        ClickSound.TimePosition = 0
+        ClickSound:Play()
+    end)
+end
+
+--========== ID REGISTRY ==========
+local ButtonRegistry = {}
+local function registerButton(btn, id, onTrigger)
+    ButtonRegistry[id] = btn
+    C(btn.Activated, function()
+        playClick()
+        print(("[NeonGlassGui] BUTTON CLICKED → ID = %s"):format(tostring(id)))
+        if onTrigger then
+            local ok, err = pcall(onTrigger, btn)
+            if not ok then
+                warn("[NeonGlassGui] trigger error for ID " .. tostring(id) .. ": " .. tostring(err))
+            end
+        end
+    end)
+end
+
+--========== DỌN UI CŨ ==========
+local function RemoveOldGui(name)
+    local old = PlayerGui:FindFirstChild(name)
+    if old then old:Destroy() end
+    pcall(function()
+        local coreOld = CoreGui:FindFirstChild(name)
+        if coreOld then coreOld:Destroy() end
+    end)
+end
+RemoveOldGui("ZyntrixPrimeV16")
+RemoveOldGui("ZyntrixPrimeV15")
+RemoveOldGui("ZyntrixPrimeV14")
+RemoveOldGui("ZyntrixPrimeV18")
+RemoveOldGui("ZyntrixTrackMini")
+RemoveOldGui("Zyntrix-Evade")
+
+--========== STATES ==========
+local states = {
+    espPlayer = false,
+    espNextbot = false,
+    espTickets = false,
+    autoFarmTickets = false,
+    avoidNextbot = false,
+    carryLock = false,
+    healLock = false,
+    speedBoost = false,
+    jumpPowerBoost = false,
+    autoJump = false,
+    autoWin = false,
+    autoMoney = false,
+}
+
+local speed = -8
+local jumpPower = 50
+local jumpInterval = 0.15
+local InReviving = false
+local Currentlydoingtheevent = false
+local cantdoingtheautowinsecurity = false
+
+--========== FOLDERS ==========
+local BotFolder = Workspace:WaitForChild("Players", 10)
+local EffectsFolder = Workspace:WaitForChild("Effects", 10)
+local TicketsFolder = Workspace:FindFirstChild("Tickets", 10)
+    or (EffectsFolder and EffectsFolder:FindFirstChild("Tickets", 10))
+
+--========== CHARACTER ==========
+local CurrentCharacter, RootPart, Humanoid
+
+local function ApplyJumpPower()
+    if not Humanoid or not Humanoid.Parent then return end
+    if states.jumpPowerBoost then
+        pcall(function()
+            Humanoid.UseJumpPower = true
+            Humanoid.JumpPower = jumpPower
+        end)
+    end
+end
+
+local function SetupCharacter(character)
+    CurrentCharacter = character
+    RootPart = character:WaitForChild("HumanoidRootPart", 8)
+    Humanoid = character:WaitForChild("Humanoid", 8)
+    task.defer(ApplyJumpPower)
+end
+
+if LocalPlayer.Character then
+    task.spawn(SetupCharacter, LocalPlayer.Character)
+end
+C(LocalPlayer.CharacterAdded, function(character)
+    task.spawn(SetupCharacter, character)
+end)
+
+local function GetChar()
+    local c = LocalPlayer.Character
+    if not c then return nil end
+    local root = c:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    return c, root
+end
+
+--========== EVADE HELPERS ==========
+local function GetDownedPlayer()
+    local gameFolder = Workspace:FindFirstChild("Game")
+    if not gameFolder then return nil end
+    local playersFolder = gameFolder:FindFirstChild("Players")
+    if not playersFolder then return nil end
+    for _, v in pairs(playersFolder:GetChildren()) do
+        if v:GetAttribute("Downed") and not v:GetAttribute("Carrying") then
+            return v
+        end
+    end
+    return nil
+end
+
+--========== ESP CONTAINER ==========
+local function getESPContainer()
+    local success, result = pcall(function()
+        local container = CoreGui:FindFirstChild("ESP_Container")
+        if not container then
+            container = Instance.new("Folder")
+            container.Name = "ESP_Container"
+            container.Parent = CoreGui
+        end
+        return container
+    end)
+    if success and result then return result end
+    local pg = LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 5)
+    if pg then
+        local container = pg:FindFirstChild("ESP_Container")
+        if not container then
+            container = Instance.new("Folder")
+            container.Name = "ESP_Container"
+            container.Parent = pg
+        end
+        return container
+    end
+    return nil
+end
+
+local espContainer = getESPContainer()
+
+--========== ESP REGISTRY ==========
+local BOT_SPEED = 33
+local ESP_TEXT_SIZE = 10
+local espRegistry = {}
+local ticketRegistry = {}
+
+local function destroyEntry(entry)
+    if not entry then return end
+    if entry.highlight and entry.highlight.Parent then pcall(function() entry.highlight:Destroy() end) end
+    if entry.bgui and entry.bgui.Parent then pcall(function() entry.bgui:Destroy() end) end
+    if entry.offScreen and entry.offScreen.Parent then pcall(function() entry.offScreen:Destroy() end) end
+end
+
+local function makeSmallLabel(adornee, color, offsetY)
+    local bgui = Instance.new("BillboardGui")
+    bgui.Name = "ESP_Label_" .. adornee:GetDebugId()
+    bgui.Adornee = adornee
+    bgui.Size = UDim2.new(0, 90, 0, 20)
+    bgui.StudsOffset = Vector3.new(0, offsetY or 2.5, 0)
+    bgui.AlwaysOnTop = true
+    bgui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+    bgui.MaxDistance = 500
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Name = "Text"
+    lbl.BackgroundTransparency = 1
+    lbl.Size = UDim2.new(1, 0, 1, 0)
+    lbl.TextColor3 = color
+    lbl.TextStrokeColor3 = Color3.new(0, 0, 0)
+    lbl.TextStrokeTransparency = 0.2
+    lbl.TextSize = ESP_TEXT_SIZE
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.Text = "--"
+    lbl.Parent = bgui
+    return bgui, lbl
+end
+
+local function makePlayerESP(object)
+    if espRegistry[object] then return end
+    local root = object:FindFirstChild("HumanoidRootPart") or object:FindFirstChildWhichIsA("BasePart")
+    if not root then return end
+
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "ESP_Highlight_" .. object:GetDebugId()
+    highlight.Adornee = object
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.FillColor = Color3.fromRGB(0, 255, 255)
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    highlight.FillTransparency = 0.9
+    highlight.OutlineTransparency = 0
+    highlight.Parent = espContainer
+
+    local bgui, lbl = makeSmallLabel(root, Color3.fromRGB(0, 255, 255), 2.5)
+    bgui.Parent = espContainer
+
+    espRegistry[object] = { highlight = highlight, bgui = bgui, lbl = lbl, kind = "player" }
+end
+
+local function makeNextbotESP(object)
+    if espRegistry[object] then return end
+    local root = object:FindFirstChild("HumanoidRootPart") or object:FindFirstChildWhichIsA("BasePart")
+    if not root then return end
+
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "ESP_Highlight_" .. object:GetDebugId()
+    highlight.Adornee = object
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.FillColor = Color3.fromRGB(255, 255, 0)
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    highlight.FillTransparency = 0.9
+    highlight.OutlineTransparency = 0
+    highlight.Parent = espContainer
+
+    local bgui, lbl = makeSmallLabel(root, Color3.fromRGB(255, 255, 0), 2.5)
+    bgui.Parent = espContainer
+
+    espRegistry[object] = { highlight = highlight, bgui = bgui, lbl = lbl, kind = "nextbot" }
+end
+
+local function makeTicketESP(object)
+    if ticketRegistry[object] then return end
+    local targetPart = object
+    if object:IsA("Model") then
+        targetPart = object:FindFirstChildWhichIsA("BasePart") or object.PrimaryPart
+        if not targetPart then return end
+    end
+
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "TicketESP_Highlight_" .. object:GetDebugId()
+    highlight.Adornee = object
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.FillColor = Color3.fromRGB(0, 150, 255)
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    highlight.FillTransparency = 0.6
+    highlight.OutlineTransparency = 0
+    highlight.Parent = espContainer
+
+    local bgui, lbl = makeSmallLabel(targetPart, Color3.fromRGB(0, 150, 255), 1.5)
+    bgui.Parent = espContainer
+
+    ticketRegistry[object] = { highlight = highlight, bgui = bgui, lbl = lbl, part = targetPart }
+end
+
+local function syncESP()
+    if closed then return end
+
+    local wanted = {}
+    if BotFolder then
+        for _, obj in ipairs(BotFolder:GetChildren()) do
+            local team = obj:GetAttribute("Team")
+            if team == "PlayerTeam" and states.espPlayer and obj ~= LocalPlayer then
+                wanted[obj] = "player"
+            elseif team == "Nextbot" and states.espNextbot then
+                wanted[obj] = "nextbot"
+            end
+        end
+    end
+
+    for obj, entry in pairs(espRegistry) do
+        if not wanted[obj] or not obj.Parent then
+            destroyEntry(entry); espRegistry[obj] = nil
+        end
+    end
+
+    for obj, kind in pairs(wanted) do
+        if not espRegistry[obj] then
+            if kind == "player" then makePlayerESP(obj) else makeNextbotESP(obj) end
+        end
+    end
+
+    local wantedTickets = {}
+    if TicketsFolder and states.espTickets then
+        for _, obj in ipairs(TicketsFolder:GetChildren()) do
+            wantedTickets[obj] = true
+        end
+    end
+
+    for obj, entry in pairs(ticketRegistry) do
+        if not wantedTickets[obj] or not obj.Parent then
+            destroyEntry(entry); ticketRegistry[obj] = nil
+        end
+    end
+
+    for obj in pairs(wantedTickets) do
+        if not ticketRegistry[obj] then makeTicketESP(obj) end
+    end
+end
+
+local function updateESPLabels()
+    if closed then return end
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return end
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+
+    local pingBuffer = math.clamp(LocalPlayer:GetNetworkPing() * BOT_SPEED, 0, 50)
+    local danger = 37 + pingBuffer
+    local warning = 100 + pingBuffer
+
+    for obj, entry in pairs(espRegistry) do
+        if not obj.Parent or not entry.lbl or not entry.lbl.Parent then
+            destroyEntry(entry); espRegistry[obj] = nil
+        else
+            local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChildWhichIsA("BasePart")
+            if root and root.Parent then
+                local dist = (myRoot.Position - root.Position).Magnitude
+                local name = obj.Name
+
+                if entry.kind == "player" then
+                    local hum = obj:FindFirstChildWhichIsA("Humanoid")
+                    local downed = hum and hum.Health <= 0
+                    if downed then
+                        entry.highlight.FillColor = Color3.fromRGB(255, 0, 0)
+                        entry.highlight.OutlineColor = Color3.fromRGB(255, 0, 0)
+                        entry.highlight.FillTransparency = 0.5
+                        entry.lbl.TextColor3 = Color3.fromRGB(255, 0, 0)
+                        entry.lbl.Text = string.format("%s [DOWN] · %dm", name, math.floor(dist))
+                    else
+                        entry.highlight.FillColor = Color3.fromRGB(0, 255, 255)
+                        entry.highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+                        entry.highlight.FillTransparency = 0.9
+                        entry.lbl.TextColor3 = Color3.fromRGB(0, 255, 255)
+                        entry.lbl.Text = string.format("%s · %dm", name, math.floor(dist))
+                    end
+
+                elseif entry.kind == "nextbot" then
+                    local col = Color3.fromRGB(255, 255, 0)
+                    if dist <= danger then col = Color3.fromRGB(255, 0, 0)
+                    elseif dist <= warning then col = Color3.fromRGB(255, 165, 0) end
+                    entry.highlight.FillColor = col
+                    entry.highlight.OutlineColor = col
+                    entry.lbl.TextColor3 = col
+                    entry.lbl.Text = string.format("%s · %dm", name, math.floor(dist))
+
+                    local pos, onScreen = cam:WorldToViewportPoint(root.Position)
+                    if not onScreen and dist <= warning then
+                        if not entry.offScreen or not entry.offScreen.Parent then
+                            local sg = Instance.new("ScreenGui")
+                            sg.Name = "OffScreen_" .. obj:GetDebugId()
+                            sg.IgnoreGuiInset = true
+                            local ok = pcall(function() sg.Parent = CoreGui end)
+                            if not ok then sg.Parent = PlayerGui end
+                            local ind = Instance.new("TextLabel")
+                            ind.Size = UDim2.new(0, 0, 0, 0)
+                            ind.AutomaticSize = Enum.AutomaticSize.XY
+                            ind.BackgroundTransparency = 0.5
+                            ind.BackgroundColor3 = Color3.new(0, 0, 0)
+                            ind.TextSize = 10
+                            ind.Font = Enum.Font.GothamMedium
+                            ind.AnchorPoint = Vector2.new(0.5, 0.5)
+                            ind.BorderSizePixel = 0
+                            local pad = Instance.new("UIPadding")
+                            pad.PaddingLeft = UDim.new(0, 6); pad.PaddingRight = UDim.new(0, 6)
+                            pad.PaddingTop = UDim.new(0, 3); pad.PaddingBottom = UDim.new(0, 3)
+                            pad.Parent = ind
+                            ind.Parent = sg
+                            entry.offScreen = sg
+                        end
+                        local ind = entry.offScreen:FindFirstChildWhichIsA("TextLabel")
+                        if ind then
+                            ind.TextColor3 = col
+                            ind.Text = string.format("⚠ %s · %dm", name, math.floor(dist))
+                            local vs = cam.ViewportSize
+                            local center = vs / 2
+                            local dir = (Vector2.new(pos.X, pos.Y) - center).Unit
+                            if pos.Z < 0 then dir = -dir end
+                            local rads = math.atan2(dir.Y, dir.X)
+                            local c, s = math.cos(rads), math.sin(rads)
+                            local mx, my = (vs.X / 2) - 50, (vs.Y / 2) - 50
+                            local xv = my * (c / math.abs(s))
+                            local yv = mx * (s / math.abs(c))
+                            local fp = math.abs(xv) < mx and (center + Vector2.new(xv, my * (s / math.abs(s))))
+                                or (center + Vector2.new(mx * (c / math.abs(c)), yv))
+                            ind.Position = UDim2.new(0, fp.X, 0, fp.Y)
+                        end
+                    elseif entry.offScreen then
+                        entry.offScreen:Destroy(); entry.offScreen = nil
+                    end
+                end
+            end
+        end
+    end
+
+    for obj, entry in pairs(ticketRegistry) do
+        if not obj.Parent or not entry.lbl or not entry.lbl.Parent then
+            destroyEntry(entry); ticketRegistry[obj] = nil
+        else
+            local part = entry.part or (obj:IsA("BasePart") and obj) or obj:FindFirstChildWhichIsA("BasePart")
+            if part and part.Parent then
+                local dist = (myRoot.Position - part.Position).Magnitude
+                entry.lbl.Text = string.format("VÉ · %dm", math.floor(dist))
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    while not closed do syncESP(); task.wait(0.4) end
+end)
+task.spawn(function()
+    while not closed do updateESPLabels(); task.wait(0.08) end
+end)
+
+--========== CARRY / HEAL POS ==========
+local carryCustomPos = UDim2.new(0.7, 223, 0.4, -15)
+local healCustomPos  = UDim2.new(0.3, 227, 0.4, 48)
+local targetSize     = UDim2.fromOffset(100, 100)
+
+local function GetIcons()
+    local gameFolder = PlayerGui:FindFirstChild("Game")
+    local hud = gameFolder and gameFolder:FindFirstChild("HUD")
+    local mobile = hud and hud:FindFirstChild("Mobile")
+    local center = mobile and mobile:FindFirstChild("Center")
+    local interact = center and center:FindFirstChild("Interact")
+    local nested = interact and interact:FindFirstChild("Interact")
+    if not nested then return nil, nil end
+    return nested:FindFirstChild("CarryIcon"), nested:FindFirstChild("HealIcon")
+end
+
+--========== MAIN LOOP (speed/jump/locks) ==========
+C(RunService.RenderStepped, function()
+    if closed then return end
+
+    if states.carryLock or states.healLock then
+        local success, carryIcon, healIcon = pcall(GetIcons)
+        if success then
+            if states.carryLock and carryIcon then
+                carryIcon.Visible = true; carryIcon.Active = true
+                carryIcon.Position = carryCustomPos; carryIcon.Size = targetSize
+            end
+            if states.healLock and healIcon then
+                healIcon.Visible = true; healIcon.Active = true
+                healIcon.Position = healCustomPos; healIcon.Size = targetSize
+            end
+        end
+    end
+
+    if states.jumpPowerBoost then
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            pcall(function()
+                hum.UseJumpPower = true
+                hum.JumpPower = jumpPower
+            end)
+        end
+    end
+
+    if not states.speedBoost then return end
+    local char = LocalPlayer.Character
+    if not char then return end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if root and hum and hum.Health > 0 and hum.MoveDirection.Magnitude > 0 then
+        local d = hum.MoveDirection
+        root.Velocity = Vector3.new(d.X * speed * 10, root.Velocity.Y, d.Z * speed * 10)
+    end
+end)
+
+--========== AUTO JUMP ==========
+task.spawn(function()
+    while not closed do
+        task.wait(jumpInterval)
+        if states.autoJump then
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 and hum.FloorMaterial ~= Enum.Material.Air then
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+            end
+        end
+    end
+end)
+
+--========== AUTO FARM TICKETS ==========
+task.spawn(function()
+    while not closed do
+        task.wait(0.4)
+        if states.autoFarmTickets and TicketsFolder then
+            local char = LocalPlayer.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if root then
+                for _, ticket in ipairs(TicketsFolder:GetChildren()) do
+                    if closed or not states.autoFarmTickets then break end
+                    local part
+                    if ticket:IsA("BasePart") then part = ticket
+                    elseif ticket:IsA("Model") then
+                        part = ticket.PrimaryPart or ticket:FindFirstChildWhichIsA("BasePart")
+                    end
+                    if part then
+                        pcall(function() char:PivotTo(part.CFrame + Vector3.new(0, 3, 0)) end)
+                        task.wait(0.25)
+                    end
+                end
+            end
+        end
+    end
+end)
+
+--========== AVOID NEXTBOT ==========
+task.spawn(function()
+    while not closed do
+        task.wait(0.15)
+        if states.avoidNextbot and BotFolder then
+            local char = LocalPlayer.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if root then
+                for _, bot in ipairs(BotFolder:GetChildren()) do
+                    if bot:GetAttribute("Team") == "Nextbot" then
+                        local botRoot = bot:FindFirstChild("HumanoidRootPart") or bot:FindFirstChildWhichIsA("BasePart")
+                        if botRoot then
+                            local offset = root.Position - botRoot.Position
+                            local distance = offset.Magnitude
+                            if distance > 0 and distance < 28 then
+                                pcall(function()
+                                    char:PivotTo(root.CFrame + offset.Unit * 18 + Vector3.new(0, 4, 0))
+                                end)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+--========== AUTO WIN ==========
+local function autoWinTick()
+    if closed or not states.autoWin then return end
+    if cantdoingtheautowinsecurity or Currentlydoingtheevent or InReviving then return end
+    local char, root = GetChar()
+    if not char then return end
+    if char:GetAttribute("State") == "Downed" then return end
+    if char:GetAttribute("Carrying") then return end
+
+    local sp = Workspace:FindFirstChild("SecurityPart")
+    if not sp then
+        sp = Instance.new("Part")
+        sp.Name = "SecurityPart"
+        sp.Size = Vector3.new(10, 1, 10)
+        sp.Position = Vector3.new(0, 500, 0)
+        sp.Anchored = true
+        sp.Parent = Workspace
+    else
+        sp.Position = Vector3.new(0, 500, 0)
+    end
+    root.CFrame = sp.CFrame + Vector3.new(0, 3, 0)
+    cantdoingtheautowinsecurity = true
+    task.wait(0.5)
+    if sp and sp.Parent then sp:Destroy() end
+    task.wait(0.25)
+    cantdoingtheautowinsecurity = false
+end
+
+--========== AUTO MONEY ==========
+local function autoMoneyTick()
+    if closed or not states.autoMoney then return end
+    if InReviving or Currentlydoingtheevent then return end
+    local char, root = GetChar()
+    if not char then return end
+    if char:GetAttribute("State") == "Downed" then return end
+    if char:GetAttribute("Carrying") then return end
+    local dp = GetDownedPlayer()
+    if not dp or dp == LocalPlayer then return end
+    local dr = dp:FindFirstChild("HumanoidRootPart")
+    if not dr then return end
+
+    InReviving = true
+    root.CFrame = dr.CFrame + Vector3.new(0, 3, 0)
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    if events then
+        local charEvent = events:FindFirstChild("Character")
+        if charEvent then
+            local interact = charEvent:FindFirstChild("Interact")
+            if interact then
+                pcall(function() interact:FireServer("Revive", true, dp) end)
+            end
+        end
+    end
+    task.wait(0.5)
+    InReviving = false
+end
+
+C(RunService.RenderStepped, function()
+    if closed then return end
+    task.spawn(autoWinTick)
+    task.spawn(autoMoneyTick)
+end)
+
+--=============================================================
+-- BUILD UI — NEON GLASS V2
+--=============================================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "NeonGlassGui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.DisplayOrder = 999
+ScreenGui.Parent = CoreGui
+
+local Wrapper = Instance.new("Frame")
+Wrapper.Name = "Wrapper"
+Wrapper.Size = UDim2.new(0, 380, 0, 520)
+Wrapper.Position = UDim2.new(0.5, -190, 0.2, 0)
+Wrapper.BackgroundTransparency = 1
+Wrapper.BorderSizePixel = 0
+Wrapper.Active = true
+Wrapper.Parent = ScreenGui
+
+local outerGlow = Instance.new("ImageLabel")
+outerGlow.Size = UDim2.new(1, 50, 1, 50)
+outerGlow.Position = UDim2.fromOffset(-25, -25)
+outerGlow.BackgroundTransparency = 1
+outerGlow.Image = "rbxassetid://6014261993"
+outerGlow.ImageColor3 = V_CYAN
+outerGlow.ImageTransparency = 0.6
+outerGlow.ScaleType = Enum.ScaleType.Slice
+outerGlow.SliceCenter = Rect.new(49, 49, 450, 450)
+outerGlow.ZIndex = 0
+outerGlow.Parent = Wrapper
+
+local Main = Instance.new("Frame")
+Main.Name = "Main"
+Main.Size = UDim2.fromScale(1, 1)
+Main.BackgroundColor3 = V_DARK
+Main.BackgroundTransparency = 0.05
+Main.BorderSizePixel = 0
+Main.ClipsDescendants = true
+Main.Active = true
+Main.ZIndex = 1
+Main.Parent = Wrapper
+
+local neonStroke = S(Main, V_ICE, 1.8, 0.05)
+local bGrad = Instance.new("UIGradient")
+bGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, V_ICE),
+    ColorSequenceKeypoint.new(0.3, V_CYAN),
+    ColorSequenceKeypoint.new(0.6, V_ACCEL),
+    ColorSequenceKeypoint.new(1, V_ICE),
+})
+bGrad.Parent = neonStroke
+T(bGrad, { Rotation = 360 }, -1)
+T(neonStroke, { Transparency = 0.3, Thickness = 2.2 }, -1, true)
+
+local Background = Instance.new("ImageLabel")
+Background.Name = "Background"
+Background.Size = UDim2.fromScale(1, 1)
+Background.BackgroundTransparency = 1
+Background.Image = IMAGE_ID
+Background.ImageTransparency = 0
+Background.ScaleType = Enum.ScaleType.Crop
+Background.ZIndex = 2
+Background.Parent = Main
+
+local glass = Instance.new("Frame")
+glass.Size = UDim2.fromScale(1, 1)
+glass.BackgroundColor3 = V_GLASS
+glass.BackgroundTransparency = 0.35
+glass.BorderSizePixel = 0
+glass.ZIndex = 3
+glass.Parent = Main
+
+local gGrad = Instance.new("UIGradient")
+gGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(10, 35, 75)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(4, 12, 30)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 20, 50)),
+})
+gGrad.Rotation = 135
+gGrad.Transparency = NumberSequence.new({
+    NumberSequenceKeypoint.new(0.0, 0.45),
+    NumberSequenceKeypoint.new(1.0, 0.7),
+})
+gGrad.Parent = glass
+
+--========== TOP BAR ==========
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 42)
+TopBar.BackgroundColor3 = V_DARK
+TopBar.BackgroundTransparency = 0.15
+TopBar.BorderSizePixel = 0
+TopBar.ZIndex = 4
+TopBar.Parent = Main
+
+local underline = Instance.new("Frame")
+underline.Size = UDim2.new(1, 0, 0, 1)
+underline.Position = UDim2.new(0, 0, 1, 0)
+underline.BackgroundColor3 = V_CYAN
+underline.BackgroundTransparency = 0.5
+underline.BorderSizePixel = 0
+underline.ZIndex = 5
+underline.Parent = TopBar
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -100, 1, 0)
+Title.Position = UDim2.fromOffset(14, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "ZYNTRIX PRIME V17"
+Title.TextColor3 = V_ICE
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 15
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.ZIndex = 5
+Title.Parent = TopBar
+
+local titleGrad = Instance.new("UIGradient")
+titleGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, V_CYAN),
+    ColorSequenceKeypoint.new(0.5, V_ICE),
+    ColorSequenceKeypoint.new(1, V_CYAN),
+})
+titleGrad.Offset = Vector2.new(-1, 0)
+titleGrad.Parent = Title
+T(titleGrad, { Offset = Vector2.new(1, 0) }, -1)
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -100, 0, 12)
+status.Position = UDim2.fromOffset(14, 24)
+status.BackgroundTransparency = 1
+status.Text = "● SẴN SÀNG"
+status.TextColor3 = V_CYAN
+status.TextSize = 8
+status.Font = Enum.Font.GothamBold
+status.TextXAlignment = Enum.TextXAlignment.Left
+status.ZIndex = 5
+status.Parent = TopBar
+
+local function makeIconButton(name, symbol, col, bgCol, posX, id, onClick)
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Size = UDim2.fromOffset(30, 30)
+    btn.Position = UDim2.new(1, posX, 0.5, -15)
+    btn.BackgroundColor3 = bgCol or V_GLASS
+    btn.BackgroundTransparency = 0.2
+    btn.BorderSizePixel = 0
+    btn.Text = symbol
+    btn.TextColor3 = col
+    btn.TextSize = 16
+    btn.Font = Enum.Font.GothamBold
+    btn.AutoButtonColor = false
+    btn.ZIndex = 6
+    btn.Parent = TopBar
+    S(btn, col, 1, 0.4)
+    C(btn.MouseButton1Down, function() T(btn, { BackgroundTransparency = 0.4 }, 0, false, 0.15) end)
+    C(btn.MouseButton1Up,   function() T(btn, { BackgroundTransparency = 0.2 }, 0, false, 0.15) end)
+    registerButton(btn, id, onClick)
+    return btn
+end
+
+local MinBtn, CloseBtn
+MinBtn   = makeIconButton("Minimize", "−", V_BLUE, Color3.fromRGB(10, 40, 90), -68, "btn_minimize")
+CloseBtn = makeIconButton("Close",    "×", V_RED,  Color3.fromRGB(80, 20, 40),  -34, "btn_close")
+
+--========== SCROLL CONTENT ==========
+local Content = Instance.new("ScrollingFrame")
+Content.Name = "Content"
+Content.Size = UDim2.new(1, -16, 1, -52)
+Content.Position = UDim2.new(0, 8, 0, 46)
+Content.BackgroundTransparency = 1
+Content.BorderSizePixel = 0
+Content.ScrollBarThickness = 2
+Content.ScrollBarImageColor3 = V_CYAN
+Content.ScrollBarImageTransparency = 0.2
+Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Content.CanvasSize = UDim2.new(0, 0, 0, 0)
+Content.Active = true
+Content.ZIndex = 4
+Content.Parent = Main
+
+local pad = Instance.new("UIPadding")
+pad.PaddingTop = UDim.new(0, 6)
+pad.PaddingBottom = UDim.new(0, 6)
+pad.PaddingLeft = UDim.new(0, 6)
+pad.PaddingRight = UDim.new(0, 6)
+pad.Parent = Content
+
+local contentLayout = Instance.new("UIListLayout")
+contentLayout.Padding = UDim.new(0, 8)
+contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+contentLayout.Parent = Content
+
+--========== TOGGLE CARD ==========
+local function makeToggleCard(text, stateKey, order, id, callback)
+    local card = Instance.new("TextButton")
+    card.Name = id or "card"
+    card.LayoutOrder = order or 1
+    card.Size = UDim2.new(1, 0, 0, IS_MOBILE and 46 or 42)
+    card.BackgroundColor3 = V_GLASS
+    card.BackgroundTransparency = 0.25
+    card.BorderSizePixel = 0
+    card.Text = ""
+    card.AutoButtonColor = false
+    card.ClipsDescendants = true
+    card.ZIndex = 5
+    card.Parent = Content
+
+    local stroke = S(card, V_CYAN, 1, 0.5)
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -50, 1, 0)
+    label.Position = UDim2.fromOffset(14, 0)
+    label.BackgroundTransparency = 1
+    label.Text = text .. ": TẮT"
+    label.TextColor3 = V_ICE
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = IS_MOBILE and 10 or 11
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.ZIndex = 6
+    label.Parent = card
+
+    local dot = Instance.new("TextLabel")
+    dot.Size = UDim2.fromOffset(20, 20)
+    dot.Position = UDim2.new(1, -30, 0.5, -10)
+    dot.BackgroundTransparency = 1
+    dot.Text = "⦿"
+    dot.TextColor3 = V_DIM
+    dot.TextSize = 20
+    dot.Font = Enum.Font.GothamBold
+    dot.TextXAlignment = Enum.TextXAlignment.Center
+    dot.ZIndex = 6
+    dot.Parent = card
+    T(dot, { TextTransparency = 0.6 }, -1, true, 0.7)
+
+    C(card.MouseEnter, function()
+        T(card, { BackgroundTransparency = 0.05 }, 0)
+        T(stroke, { Transparency = 0.1 }, 0)
+    end)
+    C(card.MouseLeave, function()
+        T(card, { BackgroundTransparency = 0.25 }, 0)
+        T(stroke, { Transparency = 0.5 }, 0)
+    end)
+    C(card.MouseButton1Down, function() T(card, { BackgroundTransparency = 0.45 }, 0, false, 0.1) end)
+    C(card.MouseButton1Up,   function() T(card, { BackgroundTransparency = 0.05 }, 0, false, 0.1) end)
+
+    registerButton(card, id, function()
+        if closed then return end
+        states[stateKey] = not states[stateKey]
+        local enabled = states[stateKey]
+        label.Text = text .. ": " .. (enabled and "BẬT" or "TẮT")
+        card.BackgroundColor3 = enabled and Color3.fromRGB(0, 60, 30) or V_GLASS
+        dot.TextColor3 = enabled and V_GREEN or V_DIM
+        stroke.Color = enabled and V_GREEN or V_CYAN
+        status.Text = "● " .. text .. " : " .. (enabled and "BẬT" or "TẮT")
+        status.TextColor3 = enabled and V_GREEN or V_CYAN
+        if callback then
+            local ok, err = pcall(callback, enabled)
+            if not ok then warn("[Zyntrix V17] Toggle error:", err) end
+        end
+    end)
+
+    return card
+end
+
+--========== INPUT ROW (speed / jump) ==========
+local function makeInputRow(text, placeholder, initial, order, id, onConfirm)
+    local row = Instance.new("Frame")
+    row.Name = id
+    row.LayoutOrder = order
+    row.Size = UDim2.new(1, 0, 0, IS_MOBILE and 48 or 44)
+    row.BackgroundColor3 = V_GLASS
+    row.BackgroundTransparency = 0.25
+    row.BorderSizePixel = 0
+    row.ZIndex = 5
+    row.Parent = Content
+    S(row, V_CYAN, 1, 0.5)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0.55, 0, 1, 0)
+    lbl.Position = UDim2.fromOffset(14, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = V_ICE
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = IS_MOBILE and 10 or 11
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 6
+    lbl.Parent = row
+
+    local box = Instance.new("TextBox")
+    box.Name = id .. "_box"
+    box.Position = UDim2.new(0.6, 0, 0.15, 0)
+    box.Size = UDim2.new(0.36, 0, 0.7, 0)
+    box.BackgroundColor3 = V_DARK
+    box.BackgroundTransparency = 0.1
+    box.BorderSizePixel = 0
+    box.Text = tostring(initial)
+    box.PlaceholderText = placeholder
+    box.ClearTextOnFocus = false
+    box.TextColor3 = V_CYAN
+    box.PlaceholderColor3 = V_DIM
+    box.TextSize = IS_MOBILE and 13 or 12
+    box.Font = Enum.Font.GothamBold
+    box.ZIndex = 6
+    box.Parent = row
+    S(box, V_CYAN, 1, 0.3)
+
+    ButtonRegistry[id] = box
+
+    C(box.FocusLost, function()
+        if closed then return end
+        playClick()
+        print(("[NeonGlassGui] BUTTON CLICKED → ID = %s (value = %s)"):format(tostring(id), tostring(box.Text)))
+        local ok, err = pcall(function()
+            onConfirm(box)
+        end)
+        if not ok then warn("[Zyntrix V17] input error:", err) end
+    end)
+
+    return row
+end
+
+--========== 13 FEATURES ==========
+makeToggleCard("ESP NGƯỜI CHƠI",   "espPlayer",       1, "toggle_esp_player")
+makeToggleCard("ESP NEXTBOT",      "espNextbot",      2, "toggle_esp_nextbot")
+makeToggleCard("ESP VÉ / TICKETS", "espTickets",      3, "toggle_esp_tickets")
+makeToggleCard("TỰ ĐỘNG FARM VÉ",  "autoFarmTickets", 4, "toggle_auto_farm")
+makeToggleCard("NÉ NEXTBOT",       "avoidNextbot",    5, "toggle_avoid_nextbot")
+makeToggleCard("KHÓA NÚT CARRY",   "carryLock",       6, "toggle_carry_lock")
+makeToggleCard("KHÓA NÚT HEAL",    "healLock",        7, "toggle_heal_lock")
+makeToggleCard("TĂNG TỐC ĐỘ",      "speedBoost",      8, "toggle_speed")
+
+makeInputRow("TỐC ĐỘ:", "-8", speed, 9, "input_speed", function(box)
+    local value = tonumber(box.Text)
+    if value and value == value and value == math.floor(value) and value > -1000 and value < 1000 then
+        speed = value
+        box.Text = tostring(speed)
+        status.Text = "● TỐC ĐỘ: " .. tostring(speed)
+        status.TextColor3 = V_GREEN
+    else
+        box.Text = tostring(speed)
+        status.Text = "● GIÁ TRỊ KHÔNG HỢP LỆ"
+        status.TextColor3 = V_RED
+    end
+end)
+
+makeInputRow("JUMP POWER:", "50", jumpPower, 10, "input_jump", function(box)
+    local value = tonumber(box.Text)
+    if value and value == value and value >= 0 and value <= 500 then
+        jumpPower = value
+        box.Text = tostring(jumpPower)
+        states.jumpPowerBoost = jumpPower > 0
+        status.Text = "● JUMP POWER: " .. tostring(jumpPower)
+        status.TextColor3 = V_GREEN
+        ApplyJumpPower()
+    else
+        box.Text = tostring(jumpPower)
+        status.Text = "● JUMP: 0–500"
+        status.TextColor3 = V_RED
+    end
+end)
+
+makeToggleCard("TỰ ĐỘNG NHẢY", "autoJump",  11, "toggle_auto_jump")
+makeToggleCard("AUTO WIN",      "autoWin",   12, "toggle_auto_win")
+makeToggleCard("AUTO MONEY",    "autoMoney", 13, "toggle_auto_money")
+
+--========== REOPEN BUTTON ==========
+local Reopen = Instance.new("ImageButton")
+Reopen.Name = "ReopenButton"
+Reopen.Size = UDim2.fromOffset(52, 52)
+Reopen.Position = UDim2.new(0, 16, 0.5, -26)
+Reopen.BackgroundColor3 = V_DARK
+Reopen.BackgroundTransparency = 0.05
+Reopen.BorderSizePixel = 0
+Reopen.Image = REOPEN_IMAGE_ID
+Reopen.ImageTransparency = 0
+Reopen.ScaleType = Enum.ScaleType.Crop
+Reopen.ClipsDescendants = true
+Reopen.Visible = false
+Reopen.Active = true
+Reopen.AutoButtonColor = false
+Reopen.ZIndex = 10
+Reopen.Parent = ScreenGui
+
+local fStroke = S(Reopen, V_ICE, 2, 0.03)
+local fGrad = Instance.new("UIGradient")
+fGrad.Color = bGrad.Color
+fGrad.Parent = fStroke
+T(fGrad, { Rotation = 360 }, -1)
+T(fStroke, { Transparency = 0.3 }, -1, true)
+
+registerButton(Reopen, "btn_reopen", function()
+    Wrapper.Visible = true
+    Reopen.Visible  = false
+    minimized       = false
+    Wrapper.Size    = savedSize or UDim2.new(0, 380, 0, 520)
+    Content.Visible = true
+    MinBtn.Text     = "−"
+end)
+
+--========== DRAG ==========
+local function MakeDraggable(object, handle)
+    local dragging, dragStart, startPos, dragTouch, moved, suppressClick
+    moved = false
+    suppressClick = false
+
+    C(handle.InputBegan, function(input)
+        if input.UserInputType ~= Enum.UserInputType.Touch
+        and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+        dragging = true; moved = false
+        dragStart = Vector2.new(input.Position.X, input.Position.Y)
+        startPos = object.Position
+        if input.UserInputType == Enum.UserInputType.Touch then dragTouch = input end
+    end)
+
+    C(UserInputService.InputChanged, function(input)
+        if not dragging then return end
+        if input.UserInputType == Enum.UserInputType.Touch and dragTouch and input ~= dragTouch then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement
+        and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+        if math.abs(delta.X) > 3 or math.abs(delta.Y) > 3 then moved = true end
+        object.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+    end)
+
+    C(UserInputService.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            if dragging and moved then
+                suppressClick = true
+                task.defer(function() suppressClick = false end)
+            end
+            dragging = false
+            dragTouch = nil
+        end
+    end)
+
+    return function() return suppressClick end
+end
+
+MakeDraggable(Wrapper, TopBar)
+local wasReopenDragged = MakeDraggable(Reopen, Reopen)
+
+--========== MIN / CLOSE ==========
+local minimized = false
+local savedSize
+
+C(MinBtn.Activated, function()
+    if closed then return end
+    minimized = not minimized
+    if minimized then
+        savedSize = Wrapper.Size
+        T(Wrapper, { Size = UDim2.new(0, 380, 0, 42) }, 0, false, 0.25)
+        Content.Visible = false
+        MinBtn.Text = "▢"
+    else
+        T(Wrapper, { Size = savedSize or UDim2.new(0, 380, 0, 520) }, 0, false, 0.25)
+        Content.Visible = true
+        MinBtn.Text = "−"
+    end
+end)
+
+C(CloseBtn.Activated, function()
+    if closed then return end
+    Wrapper.Visible = false
+    Reopen.Visible  = true
+end)
+
+--========== RESPONSIVE ==========
+local function applyResponsive()
+    local vp = workspace.CurrentCamera.ViewportSize
+    if vp.X < 700 then
+        Wrapper.Size = UDim2.new(0, math.min(360, vp.X - 40), 0, math.min(500, vp.Y - 100))
+    end
+end
+applyResponsive()
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsive)
+
+--========== NEON PULSE ==========
+local t = 0
+RunService.Heartbeat:Connect(function(dt)
+    if closed then return end
+    t = t + dt
+    local pulse = 0.25 + 0.15 * math.sin(t * 2)
+    neonStroke.Transparency = pulse
+end)
+
+--========== CLEANUP ==========
+local function Cleanup()
+    if closed then return end
+    closed = true
+    for _, tw in ipairs(tweens) do pcall(function() tw:Cancel() end) end
+    for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+    for _, entry in pairs(espRegistry) do destroyEntry(entry) end
+    for _, entry in pairs(ticketRegistry) do destroyEntry(entry) end
+    espRegistry = {}; ticketRegistry = {}
+    if espContainer then
+        for _, child in ipairs(espContainer:GetChildren()) do pcall(function() child:Destroy() end) end
+    end
+    pcall(function() ClickSound:Destroy() end)
+    ScreenGui:Destroy()
+    ButtonRegistry = {}
+end
+
+ScreenGui.AncestryChanged:Connect(function(_, parent)
+    if parent == nil and not closed then Cleanup() end
+end)
+
+--========== NOTIFY ==========
+pcall(function()
+    StarterGui:SetCore("SendNotification", {
+        Title = "Zyntrix Prime V17",
+        Text = "Neon Glass • 13 chức năng • " .. (IS_MOBILE and "Mobile" or "PC"),
+        Duration = 4
+    })
+end)
+
+print("ZYNTRIX PRIME • V17 • NEON GLASS • 13 chức năng • " .. (IS_MOBILE and "MOBILE" or "PC"))
+print("[NeonGlassGui] Button IDs registered:")
+for id in pairs(ButtonRegistry) do
+    print("   • " .. id)
+end
