@@ -1,7 +1,7 @@
 --=============================================================
--- ZYNTRIX PRIME V17 • NEON GLASS UI
+-- ZYNTRIX PRIME V17.1 • NEON GLASS UI
 -- Owner: anhduongnie
--- 13 chức năng • Mobile + PC
+-- 14 chức năng • Mobile + PC
 --=============================================================
 
 --========== SINGLETON GUARD ==========
@@ -141,6 +141,7 @@ local states = {
     autoJump = false,
     autoWin = false,
     autoMoney = false,
+    autoRevive = false,   -- NEW #14
 }
 
 local speed = -8
@@ -512,6 +513,94 @@ local function GetIcons()
     return nested:FindFirstChild("CarryIcon"), nested:FindFirstChild("HealIcon")
 end
 
+--========== AUTO REVIVE (NEW #14) — Hook WhistleButton ==========
+local AutoReviveConn       = nil
+local AutoReviveWhistle    = nil
+local AutoReviveRemote     = nil
+local AutoReviveDebounce   = 0
+
+local function FireSetPlayerMode()
+    if closed or not states.autoRevive then return end
+    if os.clock() - AutoReviveDebounce < 0.35 then return end
+    AutoReviveDebounce = os.clock()
+
+    if not AutoReviveRemote or not AutoReviveRemote.Parent then
+        local ok, rem = pcall(function()
+            return ReplicatedStorage:WaitForChild("Remotes", 3)
+                :WaitForChild("Session", 3)
+                :WaitForChild("SetPlayerMode", 3)
+        end)
+        if ok and rem then AutoReviveRemote = rem end
+    end
+
+    if AutoReviveRemote then
+        pcall(function() AutoReviveRemote:FireServer(true) end)
+        print("[AutoRevive] SetPlayerMode(true) fired")
+    end
+end
+
+local function AttachAutoReviveHook()
+    if closed or not states.autoRevive then return end
+    if AutoReviveConn and AutoReviveWhistle and AutoReviveWhistle.Parent then return end
+
+    -- Đường dẫn: PlayerGui.Game.HUD.Mobile.Left.Mobile.WhistleButton
+    local ok, whistle = pcall(function()
+        local playerGui  = LocalPlayer:WaitForChild("PlayerGui", 5)
+        local gameGui    = playerGui:WaitForChild("Game", 5)
+        local hud        = gameGui:WaitForChild("HUD", 5)
+        local mobile     = hud:WaitForChild("Mobile", 5)
+        local left       = mobile:WaitForChild("Left", 5)
+        local mobile2    = left:WaitForChild("Mobile", 5)
+        return mobile2:WaitForChild("WhistleButton", 5)
+    end)
+
+    if not ok or not whistle then
+        print("[AutoRevive] WhistleButton chưa có — sẽ thử lại sau")
+        return
+    end
+
+    AutoReviveWhistle = whistle
+
+    -- Hook chuẩn
+    AutoReviveConn = C(whistle.MouseButton1Click, function()
+        if closed or not states.autoRevive then return end
+        FireSetPlayerMode()
+    end)
+
+    -- Hook touch / mobile
+    C(whistle.InputBegan, function(input)
+        if closed or not states.autoRevive then return end
+        if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            FireSetPlayerMode()
+        end
+    end)
+
+    -- Hook Activated (dự phòng)
+    C(whistle.Activated, function()
+        if closed or not states.autoRevive then return end
+        FireSetPlayerMode()
+    end)
+
+    print("[AutoRevive] Hooked WhistleButton ✓")
+end
+
+-- Loop: tự gắn hook lại khi UI được tạo lại (respawn) và tự fire định kỳ
+task.spawn(function()
+    while not closed do
+        task.wait(0.5)
+        if states.autoRevive then
+            AttachAutoReviveHook()
+            -- Nếu đang bị Downed → tự fire luôn (an toàn, có debounce)
+            local char = LocalPlayer.Character
+            local downed = char and char:GetAttribute("State") == "Downed"
+            if downed then
+                FireSetPlayerMode()
+            end
+        end
+    end
+end)
+
 --========== MAIN LOOP (speed/jump/locks) ==========
 C(RunService.RenderStepped, function()
     if closed then return end
@@ -682,7 +771,7 @@ C(RunService.RenderStepped, function()
 end)
 
 --=============================================================
--- BUILD UI — NEON GLASS V2
+-- BUILD UI — NEON GLASS V2 (GỌN, SCROLL MƯỢT)
 --=============================================================
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "NeonGlassGui"
@@ -692,10 +781,16 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.DisplayOrder = 999
 ScreenGui.Parent = CoreGui
 
+-- Kích thước gọn hơn V17 gốc: 320 x 460
+local WIN_W = IS_MOBILE and 300 or 320
+local WIN_H = IS_MOBILE and 420 or 460
+local TOPBAR_H = 40
+local CONTENT_TOP = TOPBAR_H + 6
+
 local Wrapper = Instance.new("Frame")
 Wrapper.Name = "Wrapper"
-Wrapper.Size = UDim2.new(0, 380, 0, 520)
-Wrapper.Position = UDim2.new(0.5, -190, 0.2, 0)
+Wrapper.Size = UDim2.new(0, WIN_W, 0, WIN_H)
+Wrapper.Position = UDim2.new(0.5, -WIN_W/2, 0.15, 0)
 Wrapper.BackgroundTransparency = 1
 Wrapper.BorderSizePixel = 0
 Wrapper.Active = true
@@ -719,7 +814,7 @@ Main.Size = UDim2.fromScale(1, 1)
 Main.BackgroundColor3 = V_DARK
 Main.BackgroundTransparency = 0.05
 Main.BorderSizePixel = 0
-Main.ClipsDescendants = true
+Main.ClipsDescendants = true   -- giữ clip ở đây để bo viền
 Main.Active = true
 Main.ZIndex = 1
 Main.Parent = Wrapper
@@ -769,7 +864,7 @@ gGrad.Parent = glass
 
 --========== TOP BAR ==========
 local TopBar = Instance.new("Frame")
-TopBar.Size = UDim2.new(1, 0, 0, 42)
+TopBar.Size = UDim2.new(1, 0, 0, TOPBAR_H)
 TopBar.BackgroundColor3 = V_DARK
 TopBar.BackgroundTransparency = 0.15
 TopBar.BorderSizePixel = 0
@@ -786,13 +881,13 @@ underline.ZIndex = 5
 underline.Parent = TopBar
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -100, 1, 0)
-Title.Position = UDim2.fromOffset(14, 0)
+Title.Size = UDim2.new(1, -90, 0, 16)
+Title.Position = UDim2.fromOffset(12, 4)
 Title.BackgroundTransparency = 1
-Title.Text = "ZYNTRIX PRIME V17"
+Title.Text = "ZYNTRIX PRIME V17.1"
 Title.TextColor3 = V_ICE
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 15
+Title.TextSize = 14
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.ZIndex = 5
 Title.Parent = TopBar
@@ -808,10 +903,10 @@ titleGrad.Parent = Title
 T(titleGrad, { Offset = Vector2.new(1, 0) }, -1)
 
 local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -100, 0, 12)
-status.Position = UDim2.fromOffset(14, 24)
+status.Size = UDim2.new(1, -90, 0, 12)
+status.Position = UDim2.fromOffset(12, 22)
 status.BackgroundTransparency = 1
-status.Text = "● SẴN SÀNG"
+status.Text = "● SẴN SÀNG • 14 CHỨC NĂNG"
 status.TextColor3 = V_CYAN
 status.TextSize = 8
 status.Font = Enum.Font.GothamBold
@@ -822,14 +917,14 @@ status.Parent = TopBar
 local function makeIconButton(name, symbol, col, bgCol, posX, id, onClick)
     local btn = Instance.new("TextButton")
     btn.Name = name
-    btn.Size = UDim2.fromOffset(30, 30)
-    btn.Position = UDim2.new(1, posX, 0.5, -15)
+    btn.Size = UDim2.fromOffset(28, 28)
+    btn.Position = UDim2.new(1, posX, 0.5, -14)
     btn.BackgroundColor3 = bgCol or V_GLASS
     btn.BackgroundTransparency = 0.2
     btn.BorderSizePixel = 0
     btn.Text = symbol
     btn.TextColor3 = col
-    btn.TextSize = 16
+    btn.TextSize = 15
     btn.Font = Enum.Font.GothamBold
     btn.AutoButtonColor = false
     btn.ZIndex = 6
@@ -842,35 +937,43 @@ local function makeIconButton(name, symbol, col, bgCol, posX, id, onClick)
 end
 
 local MinBtn, CloseBtn
-MinBtn   = makeIconButton("Minimize", "−", V_BLUE, Color3.fromRGB(10, 40, 90), -68, "btn_minimize")
-CloseBtn = makeIconButton("Close",    "×", V_RED,  Color3.fromRGB(80, 20, 40),  -34, "btn_close")
+MinBtn   = makeIconButton("Minimize", "−", V_BLUE, Color3.fromRGB(10, 40, 90), -62, "btn_minimize")
+CloseBtn = makeIconButton("Close",    "×", V_RED,  Color3.fromRGB(80, 20, 40),  -30, "btn_close")
 
---========== SCROLL CONTENT ==========
+--========== SCROLL CONTENT (FIX SCROLL) ==========
+-- Điểm quan trọng:
+--  * ScrollingFrame KHÔNG bị ClipsDescendants che bởi frame khác
+--  * CanvasSize tính bằng AutomaticCanvasSize.Y + padding đầy đủ
+--  * UIPadding đặt trong ScrollingFrame, không đặt vào layout
 local Content = Instance.new("ScrollingFrame")
 Content.Name = "Content"
-Content.Size = UDim2.new(1, -16, 1, -52)
-Content.Position = UDim2.new(0, 8, 0, 46)
+Content.Position = UDim2.new(0, 0, 0, CONTENT_TOP)
+Content.Size = UDim2.new(1, 0, 1, -CONTENT_TOP)
 Content.BackgroundTransparency = 1
 Content.BorderSizePixel = 0
-Content.ScrollBarThickness = 2
+Content.ScrollBarThickness = 3
 Content.ScrollBarImageColor3 = V_CYAN
-Content.ScrollBarImageTransparency = 0.2
+Content.ScrollBarImageTransparency = 0.15
 Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
 Content.CanvasSize = UDim2.new(0, 0, 0, 0)
+Content.ScrollingDirection = Enum.ScrollingDirection.Y
+Content.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 Content.Active = true
+Content.ClipsDescendants = true   -- cuộn bên trong, không tràn ra ngoài
 Content.ZIndex = 4
 Content.Parent = Main
 
 local pad = Instance.new("UIPadding")
-pad.PaddingTop = UDim.new(0, 6)
-pad.PaddingBottom = UDim.new(0, 6)
-pad.PaddingLeft = UDim.new(0, 6)
-pad.PaddingRight = UDim.new(0, 6)
+pad.PaddingTop = UDim.new(0, 8)
+pad.PaddingBottom = UDim.new(0, 12)   -- chừa đáy để item cuối không bị cắt
+pad.PaddingLeft = UDim.new(0, 8)
+pad.PaddingRight = UDim.new(0, 8)
 pad.Parent = Content
 
 local contentLayout = Instance.new("UIListLayout")
-contentLayout.Padding = UDim.new(0, 8)
+contentLayout.Padding = UDim.new(0, 6)
 contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+contentLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 contentLayout.Parent = Content
 
 --========== TOGGLE CARD ==========
@@ -878,7 +981,7 @@ local function makeToggleCard(text, stateKey, order, id, callback)
     local card = Instance.new("TextButton")
     card.Name = id or "card"
     card.LayoutOrder = order or 1
-    card.Size = UDim2.new(1, 0, 0, IS_MOBILE and 46 or 42)
+    card.Size = UDim2.new(1, 0, 0, IS_MOBILE and 42 or 38)
     card.BackgroundColor3 = V_GLASS
     card.BackgroundTransparency = 0.25
     card.BorderSizePixel = 0
@@ -891,8 +994,8 @@ local function makeToggleCard(text, stateKey, order, id, callback)
     local stroke = S(card, V_CYAN, 1, 0.5)
 
     local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -50, 1, 0)
-    label.Position = UDim2.fromOffset(14, 0)
+    label.Size = UDim2.new(1, -46, 1, 0)
+    label.Position = UDim2.fromOffset(12, 0)
     label.BackgroundTransparency = 1
     label.Text = text .. ": TẮT"
     label.TextColor3 = V_ICE
@@ -903,12 +1006,12 @@ local function makeToggleCard(text, stateKey, order, id, callback)
     label.Parent = card
 
     local dot = Instance.new("TextLabel")
-    dot.Size = UDim2.fromOffset(20, 20)
-    dot.Position = UDim2.new(1, -30, 0.5, -10)
+    dot.Size = UDim2.fromOffset(18, 18)
+    dot.Position = UDim2.new(1, -26, 0.5, -9)
     dot.BackgroundTransparency = 1
     dot.Text = "⦿"
     dot.TextColor3 = V_DIM
-    dot.TextSize = 20
+    dot.TextSize = 18
     dot.Font = Enum.Font.GothamBold
     dot.TextXAlignment = Enum.TextXAlignment.Center
     dot.ZIndex = 6
@@ -936,21 +1039,27 @@ local function makeToggleCard(text, stateKey, order, id, callback)
         stroke.Color = enabled and V_GREEN or V_CYAN
         status.Text = "● " .. text .. " : " .. (enabled and "BẬT" or "TẮT")
         status.TextColor3 = enabled and V_GREEN or V_CYAN
+
         if callback then
             local ok, err = pcall(callback, enabled)
-            if not ok then warn("[Zyntrix V17] Toggle error:", err) end
+            if not ok then warn("[Zyntrix V17.1] Toggle error:", err) end
+        end
+
+        -- Hook đặc biệt cho Auto Revive
+        if stateKey == "autoRevive" and enabled then
+            AttachAutoReviveHook()
         end
     end)
 
     return card
 end
 
---========== INPUT ROW (speed / jump) ==========
+--========== INPUT ROW ==========
 local function makeInputRow(text, placeholder, initial, order, id, onConfirm)
     local row = Instance.new("Frame")
     row.Name = id
     row.LayoutOrder = order
-    row.Size = UDim2.new(1, 0, 0, IS_MOBILE and 48 or 44)
+    row.Size = UDim2.new(1, 0, 0, IS_MOBILE and 46 or 42)
     row.BackgroundColor3 = V_GLASS
     row.BackgroundTransparency = 0.25
     row.BorderSizePixel = 0
@@ -960,7 +1069,7 @@ local function makeInputRow(text, placeholder, initial, order, id, onConfirm)
 
     local lbl = Instance.new("TextLabel")
     lbl.Size = UDim2.new(0.55, 0, 1, 0)
-    lbl.Position = UDim2.fromOffset(14, 0)
+    lbl.Position = UDim2.fromOffset(12, 0)
     lbl.BackgroundTransparency = 1
     lbl.Text = text
     lbl.TextColor3 = V_ICE
@@ -973,7 +1082,7 @@ local function makeInputRow(text, placeholder, initial, order, id, onConfirm)
     local box = Instance.new("TextBox")
     box.Name = id .. "_box"
     box.Position = UDim2.new(0.6, 0, 0.15, 0)
-    box.Size = UDim2.new(0.36, 0, 0.7, 0)
+    box.Size = UDim2.new(0.36, -8, 0.7, 0)
     box.BackgroundColor3 = V_DARK
     box.BackgroundTransparency = 0.1
     box.BorderSizePixel = 0
@@ -997,13 +1106,13 @@ local function makeInputRow(text, placeholder, initial, order, id, onConfirm)
         local ok, err = pcall(function()
             onConfirm(box)
         end)
-        if not ok then warn("[Zyntrix V17] input error:", err) end
+        if not ok then warn("[Zyntrix V17.1] input error:", err) end
     end)
 
     return row
 end
 
---========== 13 FEATURES ==========
+--========== 14 FEATURES ==========
 makeToggleCard("ESP NGƯỜI CHƠI",   "espPlayer",       1, "toggle_esp_player")
 makeToggleCard("ESP NEXTBOT",      "espNextbot",      2, "toggle_esp_nextbot")
 makeToggleCard("ESP VÉ / TICKETS", "espTickets",      3, "toggle_esp_tickets")
@@ -1046,12 +1155,13 @@ end)
 makeToggleCard("TỰ ĐỘNG NHẢY", "autoJump",  11, "toggle_auto_jump")
 makeToggleCard("AUTO WIN",      "autoWin",   12, "toggle_auto_win")
 makeToggleCard("AUTO MONEY",    "autoMoney", 13, "toggle_auto_money")
+makeToggleCard("AUTO HỒI SINH", "autoRevive",14, "toggle_auto_revive")
 
 --========== REOPEN BUTTON ==========
 local Reopen = Instance.new("ImageButton")
 Reopen.Name = "ReopenButton"
-Reopen.Size = UDim2.fromOffset(52, 52)
-Reopen.Position = UDim2.new(0, 16, 0.5, -26)
+Reopen.Size = UDim2.fromOffset(48, 48)
+Reopen.Position = UDim2.new(0, 16, 0.5, -24)
 Reopen.BackgroundColor3 = V_DARK
 Reopen.BackgroundTransparency = 0.05
 Reopen.BorderSizePixel = 0
@@ -1072,11 +1182,14 @@ fGrad.Parent = fStroke
 T(fGrad, { Rotation = 360 }, -1)
 T(fStroke, { Transparency = 0.3 }, -1, true)
 
+local minimized = false
+local savedSize
+
 registerButton(Reopen, "btn_reopen", function()
     Wrapper.Visible = true
     Reopen.Visible  = false
     minimized       = false
-    Wrapper.Size    = savedSize or UDim2.new(0, 380, 0, 520)
+    Wrapper.Size    = savedSize or UDim2.new(0, WIN_W, 0, WIN_H)
     Content.Visible = true
     MinBtn.Text     = "−"
 end)
@@ -1128,19 +1241,16 @@ MakeDraggable(Wrapper, TopBar)
 local wasReopenDragged = MakeDraggable(Reopen, Reopen)
 
 --========== MIN / CLOSE ==========
-local minimized = false
-local savedSize
-
 C(MinBtn.Activated, function()
     if closed then return end
     minimized = not minimized
     if minimized then
         savedSize = Wrapper.Size
-        T(Wrapper, { Size = UDim2.new(0, 380, 0, 42) }, 0, false, 0.25)
+        T(Wrapper, { Size = UDim2.new(0, WIN_W, 0, TOPBAR_H) }, 0, false, 0.25)
         Content.Visible = false
         MinBtn.Text = "▢"
     else
-        T(Wrapper, { Size = savedSize or UDim2.new(0, 380, 0, 520) }, 0, false, 0.25)
+        T(Wrapper, { Size = savedSize or UDim2.new(0, WIN_W, 0, WIN_H) }, 0, false, 0.25)
         Content.Visible = true
         MinBtn.Text = "−"
     end
@@ -1154,17 +1264,27 @@ end)
 
 --========== RESPONSIVE ==========
 local function applyResponsive()
-    local vp = workspace.CurrentCamera.ViewportSize
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local vp = cam.ViewportSize
     if vp.X < 700 then
-        Wrapper.Size = UDim2.new(0, math.min(360, vp.X - 40), 0, math.min(500, vp.Y - 100))
+        -- Mobile: tự co vừa màn hình, luôn nhỏ hơn trước
+        local w = math.clamp(vp.X - 40, 240, 300)
+        local h = math.clamp(vp.Y - 80, 300, 420)
+        Wrapper.Size = UDim2.new(0, w, 0, h)
+        WIN_W, WIN_H = w, h
+    else
+        Wrapper.Size = UDim2.new(0, WIN_W, 0, WIN_H)
     end
 end
-applyResponsive()
-workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsive)
+task.defer(applyResponsive)
+pcall(function()
+    workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsive)
+end)
 
 --========== NEON PULSE ==========
 local t = 0
-RunService.Heartbeat:Connect(function(dt)
+C(RunService.Heartbeat, function(dt)
     if closed then return end
     t = t + dt
     local pulse = 0.25 + 0.15 * math.sin(t * 2)
@@ -1195,13 +1315,13 @@ end)
 --========== NOTIFY ==========
 pcall(function()
     StarterGui:SetCore("SendNotification", {
-        Title = "Zyntrix Prime V17",
-        Text = "Neon Glass • 13 chức năng • " .. (IS_MOBILE and "Mobile" or "PC"),
+        Title = "Zyntrix Prime V17.1",
+        Text = "Neon Glass • 14 chức năng • " .. (IS_MOBILE and "Mobile" or "PC"),
         Duration = 4
     })
 end)
 
-print("ZYNTRIX PRIME • V17 • NEON GLASS • 13 chức năng • " .. (IS_MOBILE and "MOBILE" or "PC"))
+print("ZYNTRIX PRIME • V17.1 • NEON GLASS • 14 chức năng • " .. (IS_MOBILE and "MOBILE" or "PC"))
 print("[NeonGlassGui] Button IDs registered:")
 for id in pairs(ButtonRegistry) do
     print("   • " .. id)
