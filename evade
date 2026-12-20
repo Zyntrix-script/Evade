@@ -1,11 +1,24 @@
---=============================================================
--- ZYNTRIX-EVADE • WINDUI EDITION
--- Owner: anhduongnie
--- 14 chức năng • Mobile + PC
---=============================================================
+--// ZYNTRIX-EVADE • VwerBNUI EDITION
+--// Owner: anhduongnie • 14 chức năng • Mobile + PC
+--// Nhập số trực tiếp cho Tốc Độ & Jump Power
 
---========== LOAD WINDUI ==========
-local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/raw/main/Main.lua"))()
+--========== LOAD THƯ VIỆN ==========
+local LIB_URL = "https://raw.githubusercontent.com/Zyntrix-script/Ui-Library-V2/main/Ui-Library"
+
+local ok, Library = pcall(function()
+    local src
+    if LIB_URL:find("Zyntrix-script/Ui-Library-V2", 1, true) and readfile and isfile and isfile("VwerBNUI_Library.lua") then
+        src = readfile("VwerBNUI_Library.lua")
+    else
+        src = game:HttpGet(LIB_URL)
+    end
+    return loadstring(src)()
+end)
+
+if not ok or type(Library) ~= "table" then
+    warn("[Zyntrix] Không load được thư viện:", Library)
+    return
+end
 
 --========== SERVICES ==========
 local Players           = game:GetService("Players")
@@ -20,38 +33,27 @@ local LocalPlayer = Players.LocalPlayer
 local PlayerGui   = LocalPlayer:WaitForChild("PlayerGui")
 
 --========== DỌN UI CŨ ==========
-local function RemoveOldGui(name)
-    local old = PlayerGui:FindFirstChild(name); if old then old:Destroy() end
-    pcall(function()
-        local c = CoreGui:FindFirstChild(name); if c then c:Destroy() end
-    end)
-end
 for _, n in ipairs({"ZyntrixPrimeV16","ZyntrixPrimeV15","ZyntrixPrimeV14","ZyntrixPrimeV18","ZyntrixTrackMini","Zyntrix-Evade","NeonGlassGui"}) do
-    RemoveOldGui(n)
+    pcall(function()
+        local a = PlayerGui:FindFirstChild(n); if a then a:Destroy() end
+        local b = CoreGui:FindFirstChild(n);   if b then b:Destroy() end
+    end)
 end
 
 --========== STATES ==========
 local states = {
-    espPlayer       = false,
-    espNextbot      = false,
-    espTickets      = false,
-    autoFarmTickets = false,
-    avoidNextbot    = false,
-    carryLock       = false,
-    healLock        = false,
-    speedBoost      = false,
-    jumpPowerBoost  = false,
-    autoJump        = false,
-    autoWin         = false,
-    autoMoney       = false,
-    autoRevive      = false,
+    espPlayer = false, espNextbot = false, espTickets = false,
+    autoFarmTickets = false, avoidNextbot = false,
+    carryLock = false, healLock = false,
+    speedBoost = false, jumpPowerBoost = false,
+    autoJump = false, autoWin = false, autoMoney = false, autoRevive = false,
 }
 
-local speed        = -8
-local jumpPower    = 50
+local speed = -8
+local jumpPower = 50
 local jumpInterval = 0.15
-local InReviving   = false
-local Currentlydoingtheevent      = false
+local InReviving = false
+local Currentlydoingtheevent = false
 local cantdoingtheautowinsecurity = false
 local closed = false
 
@@ -72,7 +74,7 @@ local function ApplyJumpPower()
     if states.jumpPowerBoost then
         pcall(function()
             Humanoid.UseJumpPower = true
-            Humanoid.JumpPower   = jumpPower
+            Humanoid.JumpPower = jumpPower
         end)
     end
 end
@@ -128,7 +130,7 @@ end
 local espContainer = getESPContainer()
 
 --========== ESP REGISTRY ==========
-local BOT_SPEED     = 33
+local BOT_SPEED = 33
 local ESP_TEXT_SIZE = 10
 local espRegistry    = {}
 local ticketRegistry = {}
@@ -616,97 +618,74 @@ C(RunService.RenderStepped, function()
 end)
 
 --=============================================================
--- BUILD WINDUI
+-- BUILD VwerBNUI
 --=============================================================
-local Window = WindUI:CreateWindow({
-    Title       = "Zyntrix-Evade",
-    Icon        = "siren",
-    Author      = "anhduongnie • V17.1",
-    Folder      = "Zyntrix-Evade",
-    Size        = UDim2.fromOffset(520, 480),
-    Transparent = true,
-    Theme       = "Dark",
-    SideBarWidth = 170,
-    HasOutline  = true,
-    OutlineColor = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 240, 255)),
-        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(225, 245, 255)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 0, 255)),
-    }),
-    Resizable   = true,
-    HideSearchBar = false,
-    ScrollBarEnabled = true,
+local Window = Library:CreateWindow({
+    Title = "Zyntrix-Evade",
+    SubTitle = "by anhduongnie • 14 chức năng",
+    MenuKey = "RightShift",
 })
 
 --========== TAB: ESP ==========
-local TabESP = Window:Tab({ Title = "ESP", Icon = "eye" })
+local TabESP = Window:AddTab("ESP", "visibility", "Hiển thị thực thể")
 
-TabESP:Section({ Title = "Hiển thị thực thể" })
+local EspLeft = TabESP:AddLeftGroupbox("Thực thể")
 
-TabESP:Toggle({
-    Title = "ESP NGƯỜI CHƠI",
-    Desc  = "Highlight người chơi + khoảng cách",
-    Icon  = "user",
-    Type  = "Toggle",
+EspLeft:AddLabel("Bật/tắt ESP cho từng loại đối tượng. Khoảng cách hiển thị trên đầu.")
+EspLeft:AddDivider()
+
+EspLeft:AddToggle("espPlayer", {
+    Text = "ESP NGƯỜI CHƠI",
     Default = false,
     Callback = function(v) states.espPlayer = v end,
 })
 
-TabESP:Toggle({
-    Title = "ESP NEXTBOT",
-    Desc  = "Cảnh báo nguy hiểm + chỉ báo ngoài màn hình",
-    Icon  = "skull",
-    Type  = "Toggle",
+EspLeft:AddToggle("espNextbot", {
+    Text = "ESP NEXTBOT",
     Default = false,
     Callback = function(v) states.espNextbot = v end,
 })
 
-TabESP:Toggle({
-    Title = "ESP VÉ / TICKETS",
-    Desc  = "Highlight vé + khoảng cách",
-    Icon  = "ticket",
-    Type  = "Toggle",
+EspLeft:AddToggle("espTickets", {
+    Text = "ESP VÉ / TICKETS",
     Default = false,
     Callback = function(v) states.espTickets = v end,
 })
 
---========== TAB: FARM / AUTO ==========
-local TabAuto = Window:Tab({ Title = "Auto", Icon = "zap" })
+local EspRight = TabESP:AddRightGroupbox("Ghi chú")
 
-TabAuto:Section({ Title = "Tự động hóa" })
+EspRight:AddLabel("• Player DOWN → viền đỏ")
+EspRight:AddLabel("• Nextbot gần (<37m) → đỏ")
+EspRight:AddLabel("• Nextbot xa (<100m) → cam")
+EspRight:AddLabel("• Nextbot ngoài màn hình → mũi tên ⚠")
 
-TabAuto:Toggle({
-    Title = "TỰ ĐỘNG FARM VÉ",
-    Desc  = "Dịch chuyển qua từng vé để nhặt",
-    Icon  = "coins",
-    Type  = "Toggle",
+--========== TAB: AUTO ==========
+local TabAuto = Window:AddTab("Auto", "bolt", "Tự động hóa")
+
+local AutoLeft = TabAuto:AddLeftGroupbox("Farm & Win")
+
+AutoLeft:AddToggle("autoFarmTickets", {
+    Text = "TỰ ĐỘNG FARM VÉ",
     Default = false,
     Callback = function(v) states.autoFarmTickets = v end,
 })
 
-TabAuto:Toggle({
-    Title = "AUTO WIN",
-    Desc  = "Teleport tới SecurityPart để thắng",
-    Icon  = "trophy",
-    Type  = "Toggle",
+AutoLeft:AddToggle("autoWin", {
+    Text = "AUTO WIN",
     Default = false,
     Callback = function(v) states.autoWin = v end,
 })
 
-TabAuto:Toggle({
-    Title = "AUTO MONEY",
-    Desc  = "Tự động hồi sinh người chơi bị Downed",
-    Icon  = "hand-coins",
-    Type  = "Toggle",
+AutoLeft:AddToggle("autoMoney", {
+    Text = "AUTO MONEY",
     Default = false,
     Callback = function(v) states.autoMoney = v end,
 })
 
-TabAuto:Toggle({
-    Title = "AUTO HỒI SINH",
-    Desc  = "Hook WhistleButton → SetPlayerMode(true)",
-    Icon  = "heart-pulse",
-    Type  = "Toggle",
+local AutoRight = TabAuto:AddRightGroupbox("Hồi sinh")
+
+AutoRight:AddToggle("autoRevive", {
+    Text = "AUTO HỒI SINH",
     Default = false,
     Callback = function(v)
         states.autoRevive = v
@@ -714,136 +693,131 @@ TabAuto:Toggle({
     end,
 })
 
---========== TAB: COMBAT / EVADE ==========
-local TabEvade = Window:Tab({ Title = "Evade", Icon = "shield" })
+AutoRight:AddDivider()
+AutoRight:AddLabel("Hook WhistleButton → SetPlayerMode(true)")
+AutoRight:AddLabel("Tự re-hook sau respawn")
 
-TabEvade:Section({ Title = "Né và bảo vệ" })
+--========== TAB: EVADE ==========
+local TabEvade = Window:AddTab("Evade", "shield", "Né và bảo vệ")
 
-TabEvade:Toggle({
-    Title = "NÉ NEXTBOT",
-    Desc  = "Tự động dodge khi Nextbot tới gần (<28m)",
-    Icon  = "wind",
-    Type  = "Toggle",
+local EvadeLeft = TabEvade:AddLeftGroupbox("Né Nextbot")
+
+EvadeLeft:AddToggle("avoidNextbot", {
+    Text = "NÉ NEXTBOT",
     Default = false,
     Callback = function(v) states.avoidNextbot = v end,
 })
 
-TabEvade:Toggle({
-    Title = "KHÓA NÚT CARRY",
-    Desc  = "Di chuyển nút Carry về vị trí cố định",
-    Icon  = "hand",
-    Type  = "Toggle",
+EvadeLeft:AddDivider()
+EvadeLeft:AddLabel("Tự động dodge khi Nextbot < 28m")
+
+local EvadeRight = TabEvade:AddRightGroupbox("Khóa nút di động")
+
+EvadeRight:AddToggle("carryLock", {
+    Text = "KHÓA NÚT CARRY",
     Default = false,
     Callback = function(v) states.carryLock = v end,
 })
 
-TabEvade:Toggle({
-    Title = "KHÓA NÚT HEAL",
-    Desc  = "Di chuyển nút Heal về vị trí cố định",
-    Icon  = "plus-circle",
-    Type  = "Toggle",
+EvadeRight:AddToggle("healLock", {
+    Text = "KHÓA NÚT HEAL",
     Default = false,
     Callback = function(v) states.healLock = v end,
 })
 
---========== TAB: MOVEMENT ==========
-local TabMove = Window:Tab({ Title = "Move", Icon = "footprints" })
+--========== TAB: MOVE ==========
+local TabMove = Window:AddTab("Move", "directions_run", "Di chuyển")
 
-TabMove:Section({ Title = "Di chuyển" })
+local MoveLeft = TabMove:AddLeftGroupbox("Tốc độ")
 
-local speedSlider
-speedSlider = TabMove:Slider({
-    Title = "TỐC ĐỘ",
-    Desc  = "Giá trị âm = bay ngược (mặc định -8)",
-    Icon  = "gauge",
-    Type  = "Slider",
-    Default = speed,
-    Min     = -50,
-    Max     = 50,
-    Rounding = 0,
-    Callback = function(v)
-        speed = v
+MoveLeft:AddInput("speedInput", {
+    Text = "TỐC ĐỘ (nhập số)",
+    Default = tostring(speed),
+    Placeholder = "-8 (âm = bay ngược)",
+    Callback = function(text)
+        local value = tonumber(text)
+        if value and value == value and value == math.floor(value) and value > -1000 and value < 1000 then
+            speed = value
+            Library:Notify("Tốc độ", "Đã đặt: " .. tostring(speed), 2, "Success")
+        else
+            Library:Notify("Lỗi", "Nhập số từ -999 đến 999", 2, "Error")
+        end
     end,
 })
 
-TabMove:Toggle({
-    Title = "BẬT TĂNG TỐC",
-    Desc  = "Kích hoạt chỉnh tốc độ",
-    Icon  = "rocket",
-    Type  = "Toggle",
+MoveLeft:AddDivider()
+
+MoveLeft:AddToggle("speedBoost", {
+    Text = "BẬT TĂNG TỐC",
     Default = false,
     Callback = function(v) states.speedBoost = v end,
 })
 
-TabMove:Divider()
+local MoveRight = TabMove:AddRightGroupbox("Nhảy")
 
-local jumpSlider
-jumpSlider = TabMove:Slider({
-    Title = "JUMP POWER",
-    Desc  = "0 = tắt • tối đa 500",
-    Icon  = "arrow-up",
-    Type  = "Slider",
-    Default = jumpPower,
-    Min     = 0,
-    Max     = 500,
-    Rounding = 0,
-    Callback = function(v)
-        jumpPower = v
-        states.jumpPowerBoost = jumpPower > 0
-        ApplyJumpPower()
+MoveRight:AddInput("jumpInput", {
+    Text = "JUMP POWER (nhập số)",
+    Default = tostring(jumpPower),
+    Placeholder = "50 (0 = tắt, max 500)",
+    Callback = function(text)
+        local value = tonumber(text)
+        if value and value == value and value >= 0 and value <= 500 then
+            jumpPower = value
+            states.jumpPowerBoost = jumpPower > 0
+            ApplyJumpPower()
+            Library:Notify("Jump Power", "Đã đặt: " .. tostring(jumpPower), 2, "Success")
+        else
+            Library:Notify("Lỗi", "Nhập số từ 0 đến 500", 2, "Error")
+        end
     end,
 })
 
-TabMove:Toggle({
-    Title = "TỰ ĐỘNG NHẢY",
-    Desc  = "Auto Jump liên tục",
-    Icon  = "arrow-big-up",
-    Type  = "Toggle",
+MoveRight:AddDivider()
+
+MoveRight:AddToggle("autoJump", {
+    Text = "TỰ ĐỘNG NHẢY",
     Default = false,
     Callback = function(v) states.autoJump = v end,
 })
 
 --========== TAB: SETTINGS ==========
-local TabSet = Window:Tab({ Title = "Settings", Icon = "settings" })
+local TabSet = Window:AddTab("Settings", "settings", "Cài đặt & thông tin")
 
-TabSet:Section({ Title = "Thông tin" })
+local SetLeft = TabSet:AddLeftGroupbox("Thông tin")
 
-TabSet:Paragraph({
-    Title = "Zyntrix-Evade • V17.1",
-    Desc  = "Owner: anhduongnie • 14 chức năng\nNhấn phím RightShift để ẩn/hiện UI",
-})
+SetLeft:AddLabel("Zyntrix-Evade • V17.1")
+SetLeft:AddLabel("Owner: anhduongnie")
+SetLeft:AddLabel("14 chức năng • Mobile + PC")
+SetLeft:AddDivider()
+SetLeft:AddLabel("Phím menu: RightShift")
 
-TabSet:Button({
-    Title = "Tắt thông báo",
-    Desc  = "Ẩn notification hiện tại",
-    Icon  = "bell-off",
-    Callback = function()
-        WindUI:Notify({
-            Title = "Đã tắt",
-            Content = "Notification đã được ẩn",
-            Duration = 2,
-        })
-    end,
-})
+local SetRight = TabSet:AddRightGroupbox("Trạng thái")
 
-TabSet:Button({
-    Title = "Đóng UI",
-    Desc  = "Đóng hoàn toàn (dùng RightShift để mở lại)",
-    Icon  = "x",
-    Callback = function()
-        Window:Close()
-    end,
-})
+SetRight:AddButton({ Text = "In trạng thái ra console" }, function()
+    print("=== ZYNTRIX-EVADE STATUS ===")
+    for k, v in pairs(states) do
+        print(k, "=", v)
+    end
+    print("speed =", speed)
+    print("jumpPower =", jumpPower)
+    Library:Notify("Trạng thái", "Đã in ra console (F9)", 3, "Info")
+end)
 
---========== KEYBIND ==========
-Window:SetToggleKey(Enum.KeyCode.RightShift)
+SetRight:AddButton({ Text = "Đặt tất cả về TẮT" }, function()
+    for k in pairs(states) do
+        states[k] = false
+        local obj = Library.Toggles and Library.Toggles[k]
+        if obj and obj.SetValue then pcall(function() obj:SetValue(false) end) end
+    end
+    Library:Notify("Reset", "Đã tắt tất cả", 2, "Warning")
+end)
 
---========== NOTIFY ==========
-WindUI:Notify({
-    Title   = "Zyntrix-Evade • V17.1",
-    Content = "WindUI Edition • 14 chức năng • RightShift để ẩn/hiện",
-    Icon    = "shield-check",
-    Duration = 5,
-})
+--========== TAB CÀI ĐẶT CÓ SẴN CỦA LIBRARY ==========
+Window:AddSettingsTab()
 
-print("ZYNTRIX-EVADE • WINDUI • 14 chức năng • by anhduongnie • LOADED")
+--========== HIỂN THỊ ==========
+Window:SetVisible(true)
+
+Library:Notify("Zyntrix-Evade", "VwerBNUI Edition • 14 chức năng", 4, "Success")
+
+print("[ZYNTRIX-EVADE] VwerBNUI Edition • 14 chức năng • by anhduongnie • LOADED")
